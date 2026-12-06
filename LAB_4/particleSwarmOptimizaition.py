@@ -1,65 +1,124 @@
+
 import random
+import math
 
-def objective_function(position):
-    x, y = position
-    return x**2 + y**2
+# Step 1: Initialize parameters
+NUM_PARTICLES = 10
+ITERATIONS = 30
 
-NUM_PARTICLES = 30
-DIMENSIONS = 2
-INERTIA_WEIGHT = 0.5
-COGNITIVE_COEFF = 1.5
-SOCIAL_COEFF = 1.5
-ITERATIONS = 100
-LOWER_BOUND = -10.0
-UPPER_BOUND = 10.0
+W = 0.5
+C1 = 1.5
+C2 = 1.5
 
-def particle_swarm_optimization():
-    positions = [
-        [random.uniform(LOWER_BOUND, UPPER_BOUND) for _ in range(DIMENSIONS)]
-        for _ in range(NUM_PARTICLES)
-    ]
-    velocities = [
-        [random.uniform(-1.0, 1.0) for _ in range(DIMENSIONS)]
-        for _ in range(NUM_PARTICLES)
-    ]
+MIN_ANGLE = 0
+MAX_ANGLE = 60
 
-    pbest_positions = [list(pos) for pos in positions]
-    pbest_scores = [objective_function(pos) for pos in positions]
+random.seed(42)
 
-    gbest_idx = min(range(NUM_PARTICLES), key=lambda i: pbest_scores[i])
-    gbest_position = list(pbest_positions[gbest_idx])
-    gbest_score = pbest_scores[gbest_idx]
+# Step 2: Define the fitness function
+def fitness(beta):
 
-    for iteration in range(ITERATIONS):
-        for i in range(NUM_PARTICLES):
-            fitness = objective_function(positions[i])
+    beta = math.radians(beta)
 
-            if fitness < pbest_scores[i]:
-                pbest_scores[i] = fitness
-                pbest_positions[i] = list(positions[i])
+    energy = (
+        5.2 * math.cos(beta - math.radians(18))
+        + 0.8 * math.cos(beta - math.radians(35))
+        + 0.3 * math.cos(beta - math.radians(50))
+    )
 
-                if fitness < gbest_score:
-                    gbest_score = fitness
-                    gbest_position = list(positions[i])
+    return energy
 
-            for d in range(DIMENSIONS):
-                r1 = random.random()
-                r2 = random.random()
 
-                cognitive_velocity = COGNITIVE_COEFF * r1 * (pbest_positions[i][d] - positions[i][d])
-                social_velocity = SOCIAL_COEFF * r2 * (gbest_position[d] - positions[i][d])
+# Step 3: Create initial particles
+# Initial positions taken from your notebook
 
-                velocities[i][d] = (
-                    INERTIA_WEIGHT * velocities[i][d]
-                    + cognitive_velocity
-                    + social_velocity
-                )
-                positions[i][d] += velocities[i][d]
-                positions[i][d] = max(LOWER_BOUND, min(UPPER_BOUND, positions[i][d]))
+positions = [
+    38.37, 1.5, 16.5, 13.39, 44.19,
+    40.6, 52.53, 5.22, 25.32, 17.9
+]
 
-    print(f"Best Position (x, y): ({gbest_position[0]:.6f}, {gbest_position[1]:.6f})")
-    print(f"Minimum Fitness f(x, y): {gbest_score:.6e}")
+# Assign random velocities
+velocities = [
+    random.uniform(-2, 2)
+    for _ in range(NUM_PARTICLES)
+]
 
-if __name__ == "__main__":
-    random.seed(42)
-    particle_swarm_optimization()
+# Step 4: Initialize personal best
+pbest = positions.copy()
+
+pbest_fitness = [
+    fitness(position) for position in positions
+]
+
+# Step 5: Find global best
+gbest_index = pbest_fitness.index(max(pbest_fitness))
+
+gbest = pbest[gbest_index]
+gbest_fitness = pbest_fitness[gbest_index]
+
+
+# Display initial particles
+print("Initial Particles:")
+
+for i in range(NUM_PARTICLES):
+    print(
+        f"P{i+1}: Angle = {positions[i]:.2f} "
+        f"Energy = {fitness(positions[i]):.4f}"
+    )
+
+print("\nInitial Global Best:")
+print("Best Angle:", round(gbest, 4))
+print("Best Energy:", round(gbest_fitness, 4))
+
+
+# Step 6: Repeat for each iteration
+for iteration in range(1, ITERATIONS + 1):
+
+    for i in range(NUM_PARTICLES):
+
+        r1 = random.random()
+        r2 = random.random()
+
+        # Update velocity
+        velocities[i] = (
+            W * velocities[i]
+            + C1 * r1 * (pbest[i] - positions[i])
+            + C2 * r2 * (gbest - positions[i])
+        )
+
+        # Update position
+        positions[i] += velocities[i]
+
+        # Keep angle within allowed range
+        positions[i] = max(
+            MIN_ANGLE,
+            min(MAX_ANGLE, positions[i])
+        )
+
+        # Calculate new fitness
+        current_fitness = fitness(positions[i])
+
+        # Update personal best
+        if current_fitness > pbest_fitness[i]:
+
+            pbest[i] = positions[i]
+            pbest_fitness[i] = current_fitness
+
+        # Update global best
+        if current_fitness > gbest_fitness:
+
+            gbest = positions[i]
+            gbest_fitness = current_fitness
+
+    # Display progress every 5 iterations
+    if iteration % 5 == 0:
+
+        print("\nIteration:", iteration)
+        print("Best Angle:", round(gbest, 4))
+        print("Best Energy:", round(gbest_fitness, 4))
+
+
+# Step 7: Display final result
+print("\nFinal Result:")
+print("Optimal Tilt Angle:", round(gbest, 4), "degrees")
+print("Maximum Energy:", round(gbest_fitness, 4))
