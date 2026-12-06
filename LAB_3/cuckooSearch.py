@@ -1,84 +1,143 @@
 import random
-import math
 
-def objective_function(position):
-    x, y = position
-    return x**2 + y**2
+# Cuckoo Search Algorithm for Network Routing
 
-NUM_NESTS = 25
-DIMENSIONS = 2
+graph = {
+    'S': {'A': 4, 'B': 2, 'D': 7},
+    'A': {'B': 1, 'T': 5},
+    'B': {'C': 3},
+    'C': {'D': 1, 'T': 2},
+    'D': {'T': 6},
+    'T': {}
+}
+
+# Parameters
+NUM_NESTS = 5
+MAX_ITERATIONS = 5
 PA = 0.25
-ITERATIONS = 100
-LOWER_BOUND = -10.0
-UPPER_BOUND = 10.0
 
-def levy_flight(beta=1.5):
-    num = math.gamma(1 + beta) * math.sin(math.pi * beta / 2)
-    den = math.gamma((1 + beta) / 2) * beta * (2 ** ((beta - 1) / 2))
-    sigma_u = (num / den) ** (1 / beta)
+# Calculate total route cost
+def route_cost(route):
+    cost = 0
+    for i in range(len(route) - 1):
+        if route[i + 1] not in graph[route[i]]:
+            return float('inf')
+        cost += graph[route[i]][route[i + 1]]
+    return cost
 
-    u = random.gauss(0, sigma_u)
-    v = random.gauss(0, 1)
-    step = u / (abs(v) ** (1 / beta))
-    return step
+# Fitness function
+def fitness(route):
+    cost = route_cost(route)
+    return 1 / (1 + cost) if cost != float('inf') else 0
 
-def get_cuckoo_solution(nest, best_nest):
-    new_nest = []
-    for d in range(DIMENSIONS):
-        step = levy_flight()
-        step_size = 0.01 * step * (nest[d] - best_nest[d])
-        val = nest[d] + step_size * random.gauss(0, 1)
-        val = max(LOWER_BOUND, min(UPPER_BOUND, val))
-        new_nest.append(val)
-    return new_nest
+# Generate a random route using DFS
+def generate_route():
+    def dfs(node, visited, path):
+        if node == 'T':
+            return path
 
-def abandon_worst_nests(nests, fitnesses, pa):
-    n = len(nests)
-    num_abandon = int(pa * n)
-    sorted_indices = sorted(range(n), key=lambda i: fitnesses[i], reverse=True)
+        neighbors = list(graph[node].keys())
+        random.shuffle(neighbors)
 
-    for idx in sorted_indices[:num_abandon]:
-        i, j = random.sample(range(n), 2)
-        step_size = random.random()
-        new_nest = []
-        for d in range(DIMENSIONS):
-            val = nests[idx][d] + step_size * (nests[i][d] - nests[j][d])
-            val = max(LOWER_BOUND, min(UPPER_BOUND, val))
-            new_nest.append(val)
-        nests[idx] = new_nest
-        fitnesses[idx] = objective_function(new_nest)
+        for neighbor in neighbors:
+            if neighbor not in visited:
+                result = dfs(
+                    neighbor,
+                    visited | {neighbor},
+                    path + [neighbor]
+                )
+                if result:
+                    return result
 
-def cuckoo_search():
-    nests = [
-        [random.uniform(LOWER_BOUND, UPPER_BOUND) for _ in range(DIMENSIONS)]
-        for _ in range(NUM_NESTS)
-    ]
-    fitnesses = [objective_function(nest) for nest in nests]
+        return None
 
-    best_idx = min(range(NUM_NESTS), key=lambda i: fitnesses[i])
-    best_nest = list(nests[best_idx])
-    best_fitness = fitnesses[best_idx]
+    return dfs('S', {'S'}, ['S'])
 
-    for iteration in range(ITERATIONS):
-        i = random.randint(0, NUM_NESTS - 1)
-        new_nest = get_cuckoo_solution(nests[i], best_nest)
-        new_fitness = objective_function(new_nest)
+# Levy flight: Generate a modified route
+def levy_flight(route):
+    new_route = route.copy()
 
-        j = random.randint(0, NUM_NESTS - 1)
-        if new_fitness < fitnesses[j]:
-            nests[j] = new_nest
-            fitnesses[j] = new_fitness
+    if len(new_route) > 2:
+        position = random.randint(1, len(new_route) - 2)
+        node = new_route[position]
 
-        abandon_worst_nests(nests, fitnesses, PA)
+        neighbors = [
+            n for n in graph
+            if n not in new_route[:position]
+        ]
 
-        current_best_idx = min(range(NUM_NESTS), key=lambda k: fitnesses[k])
-        if fitnesses[current_best_idx] < best_fitness:
-            best_fitness = fitnesses[current_best_idx]
-            best_nest = list(nests[current_best_idx])
+        if neighbors:
+            new_route[position] = random.choice(neighbors)
 
-    print(f"Best Nest Position (x, y): ({best_nest[0]:.6f}, {best_nest[1]:.6f})")
-    print(f"Minimum Fitness f(x, y): {best_fitness:.6e}")
+    # Check whether the new route is valid
+    if route_cost(new_route) == float('inf'):
+        return generate_route()
 
-if __name__ == "__main__":
-    random.seed(42)
-    cuckoo_search()
+    return new_route
+
+# Initialize nests
+nests = []
+
+while len(nests) < NUM_NESTS:
+    route = generate_route()
+    if route and route not in nests:
+        nests.append(route)
+
+# Find initial best solution
+best_route = min(nests, key=route_cost)
+best_cost = route_cost(best_route)
+
+print("Initial Nests:")
+for route in nests:
+    print(
+        "Route:", " -> ".join(route),
+        "Cost:", route_cost(route),
+        "Fitness:", round(fitness(route), 4)
+    )
+
+# Cuckoo Search iterations
+for iteration in range(1, MAX_ITERATIONS + 1):
+
+    print("\nIteration:", iteration)
+
+    # Select a random nest
+    index = random.randrange(NUM_NESTS)
+
+    # Generate new solution using Levy flight
+    new_route = levy_flight(nests[index])
+
+    new_cost = route_cost(new_route)
+    old_cost = route_cost(nests[index])
+
+    print("New Route:", " -> ".join(new_route))
+    print("Levy Flight Jump: 1")
+
+    # Accept better route
+    if new_cost < old_cost:
+        nests[index] = new_route
+        print("Route: Accepted")
+    else:
+        print("Route: Rejected")
+
+    # Abandon some nests based on discovery probability
+    for i in range(NUM_NESTS):
+        if random.random() < PA:
+            nests[i] = generate_route()
+
+    # Update best route
+    current_best = min(nests, key=route_cost)
+    current_cost = route_cost(current_best)
+
+    if current_cost < best_cost:
+        best_route = current_best.copy()
+        best_cost = current_cost
+
+    print("Abandoned Nests:", PA)
+    print("Best Route:", " -> ".join(best_route))
+    print("Best Cost:", best_cost)
+
+# Final result
+print("\nFinal Best Route:")
+print("Route:", " -> ".join(best_route))
+print("Total Cost:", best_cost)
+print("Fitness:", round(1 / (1 + best_cost), 4))
