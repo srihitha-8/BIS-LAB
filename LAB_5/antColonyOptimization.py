@@ -1,106 +1,160 @@
+
 import random
 import math
 
-CITIES = [
-    (0, 0),
-    (1, 5),
-    (4, 2),
-    (6, 6),
-    (8, 3),
-    (5, 0)
-]
-
-NUM_CITIES = len(CITIES)
+# Step 1: Initialize parameters
 NUM_ANTS = 10
-ALPHA = 1.0
-BETA = 2.0
-RHO = 0.5
+ALPHA = 1
+BETA = 2
+EVAPORATION_RATE = 0.5
 INITIAL_PHEROMONE = 1.0
-Q = 100.0
-ITERATIONS = 100
+Q = 100
+ITERATIONS = 5
 
-def calculate_distance(city1, city2):
-    return math.hypot(city1[0] - city2[0], city1[1] - city2[1])
+random.seed(42)
 
-def build_distance_matrix(cities):
-    n = len(cities)
-    matrix = [[0.0] * n for _ in range(n)]
-    for i in range(n):
-        for j in range(n):
-            if i != j:
-                matrix[i][j] = calculate_distance(cities[i], cities[j])
-    return matrix
+# Step 2: Define data points
+# Each point represents a transaction or data record
 
-def tour_length(tour, dist_matrix):
-    total = 0.0
-    for i in range(len(tour)):
-        from_city = tour[i]
-        to_city = tour[(i + 1) % len(tour)]
-        total += dist_matrix[from_city][to_city]
-    return total
+data_points = {
+    'P1': (4, 0),
+    'P2': (8, 0),
+    'P3': (2, 0),
+    'P4': (7, 0),
+    'P5': (0, 4)
+}
 
-def select_next_city(current_city, unvisited, pheromones, dist_matrix):
-    probabilities = []
-    total_weight = 0.0
+# Normal cluster center
+center = (0, 0)
 
-    for city in unvisited:
-        tau = pheromones[current_city][city] ** ALPHA
-        eta = (1.0 / dist_matrix[current_city][city]) ** BETA
-        weight = tau * eta
-        probabilities.append((city, weight))
-        total_weight += weight
+# Step 3: Calculate Euclidean distance
+def distance(point, center):
 
-    r = random.uniform(0, total_weight)
-    cumulative = 0.0
-    for city, weight in probabilities:
-        cumulative += weight
-        if r <= cumulative:
-            return city
-    return probabilities[-1][0]
+    return math.sqrt(
+        (point[0] - center[0]) ** 2 +
+        (point[1] - center[1]) ** 2
+    )
 
-def ant_colony_optimization():
-    dist_matrix = build_distance_matrix(CITIES)
-    pheromones = [[INITIAL_PHEROMONE] * NUM_CITIES for _ in range(NUM_CITIES)]
 
-    best_tour = None
-    best_distance = float('inf')
+# Step 4: Calculate anomaly score
+def anomaly_score(point):
 
-    for iteration in range(ITERATIONS):
-        all_tours = []
+    return distance(point, center)
 
-        for ant in range(NUM_ANTS):
-            start_city = random.randint(0, NUM_CITIES - 1)
-            tour = [start_city]
-            unvisited = set(range(NUM_CITIES)) - {start_city}
 
-            while unvisited:
-                next_city = select_next_city(tour[-1], unvisited, pheromones, dist_matrix)
-                tour.append(next_city)
-                unvisited.remove(next_city)
+# Step 5: Define fitness function
+def fitness(total_score):
 
-            length = tour_length(tour, dist_matrix)
-            all_tours.append((tour, length))
+    return 1 / (1 + total_score)
 
-            if length < best_distance:
-                best_distance = length
-                best_tour = tour
 
-        for i in range(NUM_CITIES):
-            for j in range(NUM_CITIES):
-                pheromones[i][j] *= (1.0 - RHO)
+# Step 6: Initialize pheromone values
+pheromone = {
+    name: INITIAL_PHEROMONE
+    for name in data_points
+}
 
-        for tour, length in all_tours:
-            deposit = Q / length
-            for i in range(NUM_CITIES):
-                u = tour[i]
-                v = tour[(i + 1) % NUM_CITIES]
-                pheromones[u][v] += deposit
-                pheromones[v][u] += deposit
+# Calculate heuristic values
+heuristic = {
+    name: 1 / (1 + anomaly_score(point))
+    for name, point in data_points.items()
+}
 
-    route_display = best_tour + [best_tour[0]]
-    print(f"Best Route (City Indices): {route_display}")
-    print(f"Shortest Distance: {best_distance:.4f}")
 
-if __name__ == "__main__":
-    random.seed(42)
-    ant_colony_optimization()
+# Step 7: Select data points using ACO
+def select_points():
+
+    available = list(data_points.keys())
+    selected = []
+
+    for _ in range(2):
+
+        probabilities = []
+
+        for point in available:
+
+            value = (
+                (pheromone[point] ** ALPHA) *
+                (heuristic[point] ** BETA)
+            )
+
+            probabilities.append(value)
+
+        total = sum(probabilities)
+
+        probabilities = [
+            p / total for p in probabilities
+        ]
+
+        chosen = random.choices(
+            available,
+            weights=probabilities,
+            k=1
+        )[0]
+
+        selected.append(chosen)
+        available.remove(chosen)
+
+    return selected
+
+
+# Step 8: Initialize best solution
+best_solution = None
+best_score = float('inf')
+best_fitness = 0
+
+
+# Step 9: Repeat for each iteration
+for iteration in range(1, ITERATIONS + 1):
+
+    iteration_best = None
+    iteration_score = float('inf')
+
+    # Each ant explores a possible solution
+    for ant in range(NUM_ANTS):
+
+        selected = select_points()
+
+        # Calculate total anomaly score
+        total_score = sum(
+            anomaly_score(data_points[p])
+            for p in selected
+        )
+
+        current_fitness = fitness(total_score)
+
+        # Find best solution in this iteration
+        if total_score < iteration_score:
+
+            iteration_score = total_score
+            iteration_best = selected.copy()
+
+        # Update global best solution
+        if total_score < best_score:
+
+            best_score = total_score
+            best_solution = selected.copy()
+            best_fitness = current_fitness
+
+    # Step 10: Evaporate pheromones
+    for point in pheromone:
+
+        pheromone[point] *= (1 - EVAPORATION_RATE)
+
+    # Step 11: Deposit new pheromone
+    for point in iteration_best:
+
+        pheromone[point] += Q / (1 + iteration_score)
+
+    # Display iteration results
+    print("\nIteration:", iteration)
+    print("Selected points:", iteration_best)
+    print("Total anomaly score:", round(iteration_score, 4))
+    print("Fitness:", round(fitness(iteration_score), 5))
+
+
+# Step 12: Display final result
+print("\nFinal Result:")
+print("Best selected points:", best_solution)
+print("Total anomaly score:", round(best_score, 4))
+print("Best fitness:", round(best_fitness, 5))
