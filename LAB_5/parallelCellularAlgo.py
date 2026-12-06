@@ -1,255 +1,232 @@
-import random
-from collections import deque
 
-# Grey Wolf Optimizer (GWO) for Robot Path Optimization
+include <stdio.h>
+include <stdlib.h>
+include <time.h>
 
-# Grid parameters
-SIZE = 8
-START = (0, 0)
-DESTINATION = (7, 7)
+define TASKS 5
+define MACHINES 3
+define ROWS 3
+define COLS 3
+define CELLS 9
+define ITERATIONS 5
 
-OBSTACLES = {
-    (2, 2), (2, 3), (3, 3),
-    (4, 4), (5, 4), (5, 5)
+int timeMatrix[TASKS][MACHINES] = {
+    {4, 7, 6},
+    {6, 3, 5},
+    {5, 8, 4},
+    {7, 5, 3},
+    {3, 6, 7}
+};
+
+int population[CELLS][TASKS];
+int bestSchedule[TASKS];
+int bestMakespan = 999;
+
+int calculateMakespan(int schedule[]) {
+    int load[MACHINES] = {0};
+
+    for (int i = 0; i < TASKS; i++) {
+        int machine = schedule[i];
+        load[machine] += timeMatrix[i][machine];
+    }
+
+    int max = 0;
+
+    for (int i = 0; i < MACHINES; i++) {
+        if (load[i] > max)
+            max = load[i];
+    }
+
+    return max;
 }
 
-# GWO parameters
-NUM_WOLVES = 5
-MAX_ITERATIONS = 5
-NUM_WAYPOINTS = 5
-PENALTY = 100
+double fitness(int makespan) {
+    return 1.0 / (1 + makespan);
+}
+
+void printSchedule(int schedule[]) {
+    for (int i = 0; i < TASKS; i++)
+        printf("T%d->M%d ", i + 1, schedule[i] + 1);
+}
+
+void initializePopulation() {
+    for (int i = 0; i < CELLS; i++) {
+        for (int j = 0; j < TASKS; j++) {
+            population[i][j] = rand() % MACHINES;
+        }
+    }
+}
+
+void findBest() {
+    for (int i = 0; i < CELLS; i++) {
+        int cost = calculateMakespan(population[i]);
+
+        if (cost < bestMakespan) {
+            bestMakespan = cost;
+
+            for (int j = 0; j < TASKS; j++)
+                bestSchedule[j] = population[i][j];
+        }
+    }
+}
+
+int getNeighbor(int cell, int direction) {
+    int row = cell / COLS;
+    int col = cell % COLS;
+
+    if (direction == 0 && row > 0)
+        return cell - COLS;
+
+    if (direction == 1 && row < ROWS - 1)
+        return cell + COLS;
+
+    if (direction == 2 && col > 0)
+        return cell - 1;
 
+    if (direction == 3 && col < COLS - 1)
+        return cell + 1;
+
+    return cell;
+}
 
-# Check valid grid position
-def is_valid(pos):
-    x, y = pos
-    return (
-        0 <= x < SIZE and
-        0 <= y < SIZE and
-        pos not in OBSTACLES
-    )
+void updateCells() {
+    int newPopulation[CELLS][TASKS];
+    int updated = 0;
 
+    for (int i = 0; i < CELLS; i++) {
 
-# Find nearest valid position
-def nearest_valid(pos):
-    x, y = pos
-    x = max(0, min(SIZE - 1, x))
-    y = max(0, min(SIZE - 1, y))
+        int neighbors[4];
 
-    if is_valid((x, y)):
-        return (x, y)
+        for (int j = 0; j < 4; j++)
+            neighbors[j] = getNeighbor(i, j);
 
-    for radius in range(1, SIZE):
-        for i in range(SIZE):
-            for j in range(SIZE):
-                if abs(i - x) + abs(j - y) == radius:
-                    if is_valid((i, j)):
-                        return (i, j)
+        // Select the two best neighboring cells
+        int b1 = neighbors[0];
+        int b2 = neighbors[1];
 
-    return START
+        for (int j = 0; j < 4; j++) {
+            if (calculateMakespan(population[neighbors[j]]) <
+                calculateMakespan(population[b1])) {
+                b2 = b1;
+                b1 = neighbors[j];
+            }
+            else if (neighbors[j] != b1 &&
+                calculateMakespan(population[neighbors[j]]) <
+                calculateMakespan(population[b2])) {
+                b2 = neighbors[j];
+            }
+        }
 
+        // Crossover
+        int child[TASKS];
 
-# BFS to connect two waypoints
-def bfs(source, target):
-    queue = deque([[source]])
-    visited = {source}
+        for (int j = 0; j < TASKS; j++) {
+            child[j] = (j % 2 == 0)
+                ? population[b1][j]
+                : population[b2][j];
+        }
 
-    while queue:
-        path = queue.popleft()
-        current = path[-1]
+        // Mutation
+        if ((double)rand() / RAND_MAX < 0.35) {
+            int task = rand() % TASKS;
+            child[task] = rand() % MACHINES;
+        }
 
-        if current == target:
-            return path
+        // State update: accept only better schedule
+        if (calculateMakespan(child) <
+            calculateMakespan(population[i])) {
 
-        x, y = current
+            for (int j = 0; j < TASKS; j++)
+                newPopulation[i][j] = child[j];
 
-        neighbors = [
-            (x + 1, y),
-            (x - 1, y),
-            (x, y + 1),
-            (x, y - 1)
-        ]
+            updated++;
+        }
+        else {
+            for (int j = 0; j < TASKS; j++)
+                newPopulation[i][j] = population[i][j];
+        }
+    }
 
-        for neighbor in neighbors:
-            if is_valid(neighbor) and neighbor not in visited:
-                visited.add(neighbor)
-                queue.append(path + [neighbor])
+    for (int i = 0; i < CELLS; i++) {
+        for (int j = 0; j < TASKS; j++)
+            population[i][j] = newPopulation[i][j];
+    }
 
-    return []
+    printf("Cells updated: %d\n", updated);
+}
 
+int main() {
+    srand(time(NULL));
 
-# Generate a complete path using BFS
-def create_path(waypoints):
-    points = [START]
+    printf("PARALLEL CELLULAR ALGORITHM\n");
+    printf("Task Scheduling in Grid Computing\n\n");
 
-    for wp in waypoints:
-        points.append(nearest_valid(wp))
+    printf("Number of Tasks: %d\n", TASKS);
+    printf("Number of Machines: %d\n", MACHINES);
+    printf("Grid Size: %d x %d\n", ROWS, COLS);
+    printf("Number of Cells: %d\n\n", CELLS);
 
-    points.append(DESTINATION)
+    initializePopulation();
 
-    complete_path = []
+    printf("INITIAL POPULATION\n");
 
-    for i in range(len(points) - 1):
-        segment = bfs(points[i], points[i + 1])
+    for (int i = 0; i < CELLS; i++) {
+        printf("Cell %d: ", i);
 
-        if not segment:
-            return []
+        printSchedule(population[i]);
 
-        if complete_path:
-            complete_path.extend(segment[1:])
-        else:
-            complete_path.extend(segment)
+        int cost = calculateMakespan(population[i]);
 
-    return complete_path
+        printf(" Makespan: %d\n", cost);
+    }
 
+    findBest();
 
-# Fitness function
-def fitness(path):
-    if not path:
-        return float('inf')
+    printf("\nInitial Best Makespan: %d\n", bestMakespan);
+    printf("Initial Best Fitness: %.4f\n",
+           fitness(bestMakespan));
 
-    length = len(path) - 1
+    // PCA iterations
+    for (int iter = 1; iter <= ITERATIONS; iter++) {
 
-    collisions = sum(
-        1 for point in path if point in OBSTACLES
-    )
+        printf("\nITERATION %d\n", iter);
 
-    return length + PENALTY * collisions
+        updateCells();
 
+        findBest();
 
-# Generate random wolf
-def generate_wolf():
-    return [
-        (
-            random.randint(0, SIZE - 1),
-            random.randint(0, SIZE - 1)
-        )
-        for _ in range(NUM_WAYPOINTS)
-    ]
+        printf("Best Makespan: %d\n", bestMakespan);
+        printf("Best Fitness: %.4f\n",
+               fitness(bestMakespan));
+    }
 
+    // Final result
+    printf("\n========== FINAL RESULT ==========\n");
 
-# Calculate GWO coefficients
-def calculate_coefficients(iteration):
-    a = 2 - (2 * iteration / MAX_ITERATIONS)
-    return a
+    printf("Best Makespan: %d\n", bestMakespan);
 
+    printf("Best Fitness: %.4f\n",
+           fitness(bestMakespan));
 
-# Update wolf position using Alpha, Beta and Delta
-def update_wolf(wolf, alpha, beta, delta, a):
+    printf("Optimal Schedule:\n");
 
-    new_wolf = []
+    printSchedule(bestSchedule);
 
-    for i in range(NUM_WAYPOINTS):
+    printf("\n\nMachine Loads:\n");
 
-        updated_coordinates = []
+    int load[MACHINES] = {0};
 
-        for d in range(2):
+    for (int i = 0; i < TASKS; i++) {
+        int m = bestSchedule[i];
+        load[m] += timeMatrix[i][m];
+    }
 
-            x = wolf[i][d]
+    for (int i = 0; i < MACHINES; i++)
+        printf("M%d: %d\n", i + 1, load[i]);
 
-            r1, r2 = random.random(), random.random()
-            A1 = 2 * a * r1 - a
-            C1 = 2 * r2
-            D_alpha = abs(C1 * alpha[i][d] - x)
-            X1 = alpha[i][d] - A1 * D_alpha
+    printf("\nTotal Tasks: %d\n", TASKS);
+    printf("Total Machines: %d\n", MACHINES);
+    printf("Iterations: %d\n", ITERATIONS);
 
-            r1, r2 = random.random(), random.random()
-            A2 = 2 * a * r1 - a
-            C2 = 2 * r2
-            D_beta = abs(C2 * beta[i][d] - x)
-            X2 = beta[i][d] - A2 * D_beta
-
-            r1, r2 = random.random(), random.random()
-            A3 = 2 * a * r1 - a
-            C3 = 2 * r2
-            D_delta = abs(C3 * delta[i][d] - x)
-            X3 = delta[i][d] - A3 * D_delta
-
-            new_position = (X1 + X2 + X3) / 3
-
-            updated_coordinates.append(
-                max(0, min(SIZE - 1, round(new_position)))
-            )
-
-        new_wolf.append(tuple(updated_coordinates))
-
-    return new_wolf
-
-
-# Initialize wolf population
-wolves = [generate_wolf() for _ in range(NUM_WOLVES)]
-
-# Initial fitness calculation
-wolves.sort(
-    key=lambda wolf: fitness(create_path(wolf))
-)
-
-alpha = wolves[0].copy()
-beta = wolves[1].copy()
-delta = wolves[2].copy()
-
-print("Starting Point:", START)
-print("Destination:", DESTINATION)
-print("Number of Wolves:", NUM_WOLVES)
-print("Number of Iterations:", MAX_ITERATIONS)
-
-print("\nInitial Population")
-
-print("Alpha Fitness:", fitness(create_path(alpha)))
-print("Beta Fitness:", fitness(create_path(beta)))
-print("Delta Fitness:", fitness(create_path(delta)))
-
-
-# Grey Wolf Optimization
-for iteration in range(1, MAX_ITERATIONS + 1):
-
-    a = calculate_coefficients(iteration)
-
-    new_wolves = []
-
-    for wolf in wolves:
-
-        updated_wolf = update_wolf(
-            wolf, alpha, beta, delta, a
-        )
-
-        new_wolves.append(updated_wolf)
-
-    wolves = new_wolves
-
-    # Evaluate fitness
-    wolves.sort(
-        key=lambda wolf: fitness(create_path(wolf))
-    )
-
-    alpha = wolves[0].copy()
-    beta = wolves[1].copy()
-    delta = wolves[2].copy()
-
-    alpha_fitness = fitness(create_path(alpha))
-    beta_fitness = fitness(create_path(beta))
-    delta_fitness = fitness(create_path(delta))
-
-    print("\nIteration:", iteration)
-    print("Alpha Fitness:", alpha_fitness)
-    print("Beta Fitness:", beta_fitness)
-    print("Delta Fitness:", delta_fitness)
-
-
-# Final Result
-best_path = create_path(alpha)
-best_fitness = fitness(best_path)
-
-print("\n---------- FINAL RESULT ----------")
-
-print("Best Wolf: Alpha")
-print("Best Fitness:", best_fitness)
-print("Total Path Length:", len(best_path) - 1, "moves")
-
-print("Obstacles:", sum(
-    1 for point in best_path if point in OBSTACLES
-))
-
-print("\nBest Path:")
-
-print(" -> ".join(str(point) for point in best_path))
+    return 0;
+}
